@@ -390,6 +390,87 @@ class TestMISPEvent(unittest.TestCase):
         self.assertFalse(self.mispevent.objects[1].edited)
         self.assertTrue(self.mispevent.edited)
 
+    def test_attribute_first_last_seen_edited_when_initially_null(self) -> None:
+        base_attr = {
+            'id': '1',
+            'uuid': '11111111-1111-1111-1111-111111111111',
+            'type': 'ip-dst',
+            'value': '1.2.3.4',
+            'timestamp': '1700000000',
+            'first_seen': None,
+            'last_seen': None,
+        }
+
+        attr_fs = MISPAttribute()
+        attr_fs.from_dict(**base_attr)
+        self.assertFalse(attr_fs.edited)
+        self.assertIn('timestamp', attr_fs.to_dict())
+        attr_fs.first_seen = None
+        self.assertFalse(attr_fs.edited)
+        attr_fs.first_seen = '2026-07-30T09:00:00.00000+07:00'
+        self.assertTrue(attr_fs.edited)
+        self.assertNotIn('timestamp', attr_fs.to_dict())
+        self.assertIn('first_seen', attr_fs.to_dict())
+
+        attr_ls = MISPAttribute()
+        attr_ls.from_dict(**base_attr)
+        self.assertFalse(attr_ls.edited)
+        attr_ls.last_seen = '2026-07-30T10:00:00.00000+07:00'
+        self.assertTrue(attr_ls.edited)
+        self.assertNotIn('timestamp', attr_ls.to_dict())
+        self.assertIn('last_seen', attr_ls.to_dict())
+
+        attr_existing = MISPAttribute()
+        attr_existing.from_dict(
+            **{
+                **base_attr,
+                'first_seen': '2026-07-30T09:00:00+07:00',
+                'last_seen': '2026-07-30T10:00:00+07:00',
+            }
+        )
+        self.assertFalse(attr_existing.edited)
+        self.assertIn('timestamp', attr_existing.to_dict())
+
+    def test_object_first_last_seen_edited_when_initially_null(self) -> None:
+        base_obj = {
+            'name': 'file',
+            'meta-category': 'file',
+            'template_uuid': '688c46fb-5edb-40a3-8273-1af7923e2215',
+            'template_version': '24',
+            'uuid': '22222222-2222-2222-2222-222222222222',
+            'timestamp': '1700000000',
+            'first_seen': None,
+            'last_seen': None,
+        }
+
+        obj_fs = MISPObject('file')
+        obj_fs.from_dict(**base_obj)
+        self.assertFalse(obj_fs.edited)
+        self.assertIn('timestamp', obj_fs.to_dict())
+        obj_fs.first_seen = '2026-07-30T09:00:00.00000+07:00'
+        self.assertTrue(obj_fs.edited)
+        self.assertNotIn('timestamp', obj_fs.to_dict())
+        self.assertIn('first_seen', obj_fs.to_dict())
+
+        obj_ls = MISPObject('file')
+        obj_ls.from_dict(**base_obj)
+        self.assertFalse(obj_ls.edited)
+        obj_ls.last_seen = '2026-07-30T10:00:00.00000+07:00'
+        self.assertTrue(obj_ls.edited)
+        self.assertNotIn('timestamp', obj_ls.to_dict())
+        self.assertIn('last_seen', obj_ls.to_dict())
+
+        obj_existing = MISPObject('file')
+        obj_existing.from_dict(
+            **{
+                **base_obj,
+                'first_seen': '2026-07-30T09:00:00+07:00',
+                'last_seen': '2026-07-30T10:00:00+07:00',
+            }
+        )
+        self.assertFalse(obj_existing.edited)
+        self.assertIn('timestamp', obj_existing.to_dict())
+
     def test_event_object_attribute_edited(self) -> None:
         self.mispevent.load_file('tests/mispevent_testfiles/existing_event.json')
         self.assertFalse(self.mispevent.edited)
