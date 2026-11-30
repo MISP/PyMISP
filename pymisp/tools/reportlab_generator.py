@@ -14,6 +14,8 @@ import os
 
 import requests
 
+from ..exceptions import MissingDependency
+
 if sys.version_info.major >= 3:
     from html import escape
 else:
@@ -38,6 +40,7 @@ try:
     HAS_REPORTLAB = True
 except ImportError:
     HAS_REPORTLAB = False
+    Flowable = object
 
 
 ########################################################################
@@ -47,6 +50,8 @@ def create_flowable_tag(misp_tag):
     :param misp_tag: A misp tag of a misp event or a misp event's attribute
     :return: one flowable representing a tag (with style)
     '''
+    if not HAS_REPORTLAB:
+        raise MissingDependency('reportlab is required for PDF export (install pymisp[pdfexport]).')
     col1_style, col2_style = get_table_styles()
 
     return [Flowable_Tag(text=misp_tag.name, color=misp_tag.colour, custom_style=col1_style)]
@@ -61,6 +66,8 @@ class Flowable_Tag(Flowable):  # type: ignore[misc]
 
     # ----------------------------------------------------------------------
     def __init__(self, x=0, y=0, width=40, height=15, text="", color="#ffffff", custom_style=None):
+        if not HAS_REPORTLAB:
+            raise MissingDependency('reportlab is required for PDF export (install pymisp[pdfexport]).')
         Flowable.__init__(self)
         self.x = x
         self.y = y
@@ -129,53 +136,54 @@ moduleconfig = ["MISP_base_url_for_dynamic_link", "MISP_name_for_metadata", "Act
                 "Activate_galaxy_description", "Activate_related_events", "Activate_internationalization_fonts",
                 "Custom_fonts_path"]
 
-# == Row colors of the table (alternating) ==
-EVEN_COLOR = colors.whitesmoke
-ODD_COLOR = colors.lightgrey
-EVEN_COLOR_GALAXY = colors.powderblue
-ODD_COLOR_GALAXY = colors.lavenderblush
-
-# == Lines parameters of the table ==
-LINE_COLOR = colors.lightslategray
 LINE_THICKNESS = 0.75
-
-# == Columns colors, aligment, fonts, space, size, width, heights ==
-FIRST_COL_FONT_COLOR = colors.HexColor("#333333")  # Same as GUI
 FIRST_COL_FONT = 'Helvetica-Bold'
-FIRST_COL_ALIGNEMENT = TA_CENTER
-
-SECOND_COL_FONT_COLOR = colors.black
 SECOND_COL_FONT = 'Helvetica'
-SECOND_COL_ALIGNEMENT = TA_LEFT
-
 TEXT_FONT_SIZE = 8
 LEADING_SPACE = 7
-
-# Small clusters fonts
 SMALL_FONT_SIZE = TEXT_FONT_SIZE - 1
 SMALL_LEADING_SPACE = LEADING_SPACE
-SMALL_COL1_ALIGMENT = FIRST_COL_ALIGNEMENT
-SMALL_COL2_ALIGMENT = TA_JUSTIFY
-
 EXPORT_DATE_FORMAT = '%Y-%m-%d %H:%M:%S'
 COL_WIDTHS = ['25%', '75%']  # colWidths='*' # Not documented but does exist
-ROW_HEIGHT = 5 * mm  # 4.5 * mm (a bit too short to allow vertical align TODO : Fix it)
-ROW_HEIGHT_FOR_TAGS = 4 * mm  # 4.5 * mm (a bit too short to allow vertical align TODO : Fix it)
-
-# == Whole document margins and size ==
-PAGESIZE = A4  # (140 * mm, 216 * mm)  # width, height
-BASE_MARGIN = 5 * mm  # Create a list here to specify each row separately
-INDENT_SIZE = 6 * mm  # The Indentation of attribute from object, etc.
-INDENT_SIZE_HEADING = 3 * mm  # The Indentation of attribute from object, etc.
-
-# == Parameters for error handling for content too long to fit on a page ==
-FRAME_MAX_HEIGHT = 200 * mm  # 500  # Ad hoc value for a A4 page
-FRAME_MAX_WIDTH = 145 * mm - INDENT_SIZE  # 356
 STR_TOO_LONG_WARNING = "<br/><b><font color=red>[Too long to fit on a single page. Cropped]</font></b>"
 
-# == Parameters for error handling for image too big to fit on a page ==
-FRAME_PICTURE_MAX_HEIGHT = 200 * mm  # 195 * mm
-FRAME_PICTURE_MAX_WIDTH = 145 * mm - INDENT_SIZE  # 88 * mm
+if HAS_REPORTLAB:
+    # == Row colors of the table (alternating) ==
+    EVEN_COLOR = colors.whitesmoke
+    ODD_COLOR = colors.lightgrey
+    EVEN_COLOR_GALAXY = colors.powderblue
+    ODD_COLOR_GALAXY = colors.lavenderblush
+
+    # == Lines parameters of the table ==
+    LINE_COLOR = colors.lightslategray
+
+    # == Columns colors, aligment, fonts, space, size, width, heights ==
+    FIRST_COL_FONT_COLOR = colors.HexColor("#333333")  # Same as GUI
+    FIRST_COL_ALIGNEMENT = TA_CENTER
+
+    SECOND_COL_FONT_COLOR = colors.black
+    SECOND_COL_ALIGNEMENT = TA_LEFT
+
+    # Small clusters fonts
+    SMALL_COL1_ALIGMENT = FIRST_COL_ALIGNEMENT
+    SMALL_COL2_ALIGMENT = TA_JUSTIFY
+
+    ROW_HEIGHT = 5 * mm  # 4.5 * mm (a bit too short to allow vertical align TODO : Fix it)
+    ROW_HEIGHT_FOR_TAGS = 4 * mm  # 4.5 * mm (a bit too short to allow vertical align TODO : Fix it)
+
+    # == Whole document margins and size ==
+    PAGESIZE = A4  # (140 * mm, 216 * mm)  # width, height
+    BASE_MARGIN = 5 * mm  # Create a list here to specify each row separately
+    INDENT_SIZE = 6 * mm  # The Indentation of attribute from object, etc.
+    INDENT_SIZE_HEADING = 3 * mm  # The Indentation of attribute from object, etc.
+
+    # == Parameters for error handling for content too long to fit on a page ==
+    FRAME_MAX_HEIGHT = 200 * mm  # 500  # Ad hoc value for a A4 page
+    FRAME_MAX_WIDTH = 145 * mm - INDENT_SIZE  # 356
+
+    # == Parameters for error handling for image too big to fit on a page ==
+    FRAME_PICTURE_MAX_HEIGHT = 200 * mm  # 195 * mm
+    FRAME_PICTURE_MAX_WIDTH = 145 * mm - INDENT_SIZE  # 88 * mm
 
 # == Parameters for links management ==
 LINK_TYPE = "link"  # Name of the type that define 'good' links
@@ -1763,6 +1771,8 @@ def convert_event_in_pdf_buffer(misp_event, config=None):
     :param misp_event: a misp event
     :return: a pdf buffer (BytesIO) that contains the pdf
     '''
+    if not HAS_REPORTLAB:
+        raise MissingDependency('reportlab is required for PDF export (install pymisp[pdfexport]).')
     # Create a document buffer
     pdf_buffer = BytesIO()
 

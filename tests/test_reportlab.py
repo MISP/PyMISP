@@ -11,12 +11,42 @@ import logging
 logging.disable(logging.CRITICAL)
 manual_testing = False
 
-try:
-    from pymisp import MISPEvent
-    from pymisp.tools import reportlab_generator
-    reportlab_missing = False
-except Exception:
-    reportlab_missing = True
+import subprocess
+
+from pymisp import MISPEvent
+from pymisp.tools import reportlab_generator
+
+reportlab_missing = not reportlab_generator.HAS_REPORTLAB
+
+
+class TestReportlabOptionalImport(unittest.TestCase):
+
+    def test_import_without_reportlab(self) -> None:
+        code = (
+            "import sys\n"
+            "class BlockReportlab:\n"
+            "    def find_spec(self, fullname, path, target=None):\n"
+            "        if fullname == 'reportlab' or fullname.startswith('reportlab.'):\n"
+            "            raise ModuleNotFoundError('reportlab blocked for test')\n"
+            "sys.meta_path.insert(0, BlockReportlab())\n"
+            "import pymisp\n"
+            "from pymisp import MISPEvent, MissingDependency\n"
+            "from pymisp.tools import reportlab_generator\n"
+            "assert reportlab_generator.HAS_REPORTLAB is False\n"
+            "assert pymisp.reportlab_generator is reportlab_generator\n"
+            "try:\n"
+            "    reportlab_generator.convert_event_in_pdf_buffer(MISPEvent())\n"
+            "    raise AssertionError('Expected MissingDependency')\n"
+            "except MissingDependency:\n"
+            "    pass\n"
+            "try:\n"
+            "    reportlab_generator.Flowable_Tag()\n"
+            "    raise AssertionError('Expected MissingDependency')\n"
+            "except MissingDependency:\n"
+            "    pass\n"
+        )
+        res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
 
 
 class TestPDFExport(unittest.TestCase):
