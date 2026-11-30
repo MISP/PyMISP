@@ -11,9 +11,11 @@ import logging
 logging.disable(logging.CRITICAL)
 manual_testing = False
 
-import subprocess
+import importlib.util
+from unittest import mock
 
 from pymisp import MISPEvent
+from pymisp.exceptions import MissingDependency
 from pymisp.tools import reportlab_generator
 
 reportlab_missing = not reportlab_generator.HAS_REPORTLAB
@@ -22,31 +24,26 @@ reportlab_missing = not reportlab_generator.HAS_REPORTLAB
 class TestReportlabOptionalImport(unittest.TestCase):
 
     def test_import_without_reportlab(self) -> None:
-        code = (
-            "import sys\n"
-            "class BlockReportlab:\n"
-            "    def find_spec(self, fullname, path, target=None):\n"
-            "        if fullname == 'reportlab' or fullname.startswith('reportlab.'):\n"
-            "            raise ModuleNotFoundError('reportlab blocked for test')\n"
-            "sys.meta_path.insert(0, BlockReportlab())\n"
-            "import pymisp\n"
-            "from pymisp import MISPEvent, MissingDependency\n"
-            "from pymisp.tools import reportlab_generator\n"
-            "assert reportlab_generator.HAS_REPORTLAB is False\n"
-            "assert pymisp.reportlab_generator is reportlab_generator\n"
-            "try:\n"
-            "    reportlab_generator.convert_event_in_pdf_buffer(MISPEvent())\n"
-            "    raise AssertionError('Expected MissingDependency')\n"
-            "except MissingDependency:\n"
-            "    pass\n"
-            "try:\n"
-            "    reportlab_generator.Flowable_Tag()\n"
-            "    raise AssertionError('Expected MissingDependency')\n"
-            "except MissingDependency:\n"
-            "    pass\n"
+        blocked: dict[str, object] = {
+            name: None
+            for name in list(sys.modules)
+            if name == 'reportlab' or name.startswith('reportlab.')
+        }
+        blocked['reportlab'] = None
+        spec = importlib.util.spec_from_file_location(
+            'pymisp.tools._test_reportlab_missing',
+            reportlab_generator.__file__,
         )
-        res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-        self.assertEqual(res.returncode, 0, msg=res.stderr)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, blocked):
+            spec.loader.exec_module(module)
+
+        self.assertFalse(module.HAS_REPORTLAB)
+        with self.assertRaises(MissingDependency):
+            module.convert_event_in_pdf_buffer(MISPEvent())
+        with self.assertRaises(MissingDependency):
+            module.Flowable_Tag()
 
 
 class TestPDFExport(unittest.TestCase):
