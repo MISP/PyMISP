@@ -75,6 +75,9 @@ class TestComprehensive(unittest.TestCase):
         cls.maxDiff = None
         # Connect as admin
         cls.admin_misp_connector = PyMISP(url, key, verifycert, debug=False)
+        cls.original_settings = {name: cls.admin_misp_connector.get_server_setting(name)['value']
+                                 for name in ('Security.allow_self_registration', 'debug')}
+        cls.original_default_role = next((r.id for r in cls.admin_misp_connector.roles(pythonify=True) if r.default), None)
         cls.admin_misp_connector.set_server_setting('Security.allow_self_registration', True, force=True)
         cls.admin_misp_connector.set_server_setting('debug', 1, force=True)
         if not fast_mode:
@@ -131,6 +134,11 @@ class TestComprehensive(unittest.TestCase):
         # Delete org
         cls.admin_misp_connector.delete_organisation(cls.test_org)
         cls.admin_misp_connector.delete_organisation(cls.test_org_delegate)
+        # Restore what setUpClass changed
+        for name, value in cls.original_settings.items():
+            cls.admin_misp_connector.set_server_setting(name, value, force=True)
+        if cls.original_default_role is not None:
+            cls.admin_misp_connector.set_default_role(cls.original_default_role)
 
     def create_simple_event(self, force_timestamps: bool=False) -> MISPEvent:
         mispevent = MISPEvent(force_timestamps=force_timestamps)
@@ -218,6 +226,7 @@ class TestComprehensive(unittest.TestCase):
             if final_setting['setting'] == 'MISP.max_correlations_per_event':
                 self.assertEqual(final_setting['value'], 5000)
                 break
+        self.addCleanup(self.admin_misp_connector.set_server_setting, 'MISP.max_correlations_per_event', 5000)
         r = self.admin_misp_connector.set_server_setting('MISP.max_correlations_per_event', 10)
         self.assertEqual(r['message'], 'Field updated', r)
 
@@ -228,6 +237,7 @@ class TestComprehensive(unittest.TestCase):
 
         setting = self.admin_misp_connector.get_server_setting('MISP.live')
         self.assertTrue(setting['value'])
+        self.addCleanup(self.admin_misp_connector.set_server_setting, 'MISP.live', True, force=True)
         r = self.admin_misp_connector.set_server_setting('MISP.live', False, force=True)
         self.assertEqual(r['message'], 'Field updated', r)
         setting = self.admin_misp_connector.get_server_setting('MISP.live')
@@ -762,6 +772,8 @@ class TestComprehensive(unittest.TestCase):
                 if model.name == 'NIDS Simple Decaying Model':
                     simple_decaying_model = model
             self.assertTrue(simple_decaying_model, models)
+            if not getattr(simple_decaying_model, 'enabled', False):
+                self.addCleanup(self.admin_misp_connector.disable_decaying_model, simple_decaying_model)
             self.admin_misp_connector.enable_decaying_model(simple_decaying_model)
             # TODO: check the response, it is curently an empty list
             first = self.pub_misp_connector.add_event(first, pythonify=True)
@@ -914,6 +926,7 @@ class TestComprehensive(unittest.TestCase):
             self.assertEqual(len(events), 2)
             # check publish & search
             bg_processing_state = self.admin_misp_connector.get_server_setting('MISP.background_jobs')['value']
+            self.addCleanup(self.admin_misp_connector.set_server_setting, 'MISP.background_jobs', bg_processing_state, force=True)
             self.admin_misp_connector.set_server_setting('MISP.background_jobs', False, force=True)
             publish_result = self.admin_misp_connector.publish(second)
             self.assertEqual(publish_result["success"], True)
@@ -1002,6 +1015,7 @@ class TestComprehensive(unittest.TestCase):
             self.assertEqual(len(events), 1)
 
             # warninglist
+            self.addCleanup(self.admin_misp_connector.toggle_warninglist, warninglist_name='%dns resolv%', force_enable=False)
             response = self.admin_misp_connector.toggle_warninglist(warninglist_name='%dns resolv%', force_enable=True)  # enable ipv4 DNS.
             self.assertDictEqual(response, {'saved': True, 'success': '3 warninglist(s) enabled'})
             second.add_attribute('ip-src', '1.11.71.4')
@@ -1601,6 +1615,7 @@ class TestComprehensive(unittest.TestCase):
         non_exportable_tag = self.admin_misp_connector.add_tag(tag, pythonify=True)
         self.assertFalse(non_exportable_tag.exportable)
         first = self.create_simple_event()
+        first.distribution = Distribution.all_communities
         first.attributes[0].add_tag('non-exportable tag')
         # Add tag restricted to an org
         tag = MISPTag()
@@ -1608,6 +1623,11 @@ class TestComprehensive(unittest.TestCase):
         tag.org_id = self.test_org.id
         tag_org_restricted = self.admin_misp_connector.add_tag(tag, pythonify=True)
         self.assertEqual(tag_org_restricted.org_id, tag.org_id)
+        # Add tag restricted to another org
+        other_tag = MISPTag()
+        other_tag.name = f'restricted to org {self.test_org_delegate.id}'
+        other_tag.org_id = self.test_org_delegate.id
+        tag_other_org_restricted = self.admin_misp_connector.add_tag(other_tag, pythonify=True)
         # Add tag restricted to a user
         tag.name = f'restricted to user {self.test_usr.id}'
         tag.user_id = self.test_usr.id
@@ -1621,9 +1641,16 @@ class TestComprehensive(unittest.TestCase):
             self.assertFalse(first.attributes[0].tags)
             # Reference: https://github.com/MISP/PyMISP/issues/483
             r = self.delegate_user_misp_connector.tag(first, tag_org_restricted)
-            # FIXME: The error message changed and is unhelpful.
-            # self.assertEqual(r['errors'][1]['message'], 'Invalid Tag. This tag can only be set by a fixed organisation.')
-            self.assertEqual(r['errors'][1]['message'], 'Invalid Target.')
+            # Visible to the delegate org, but only the creator org can alter global tags
+            self.assertEqual(r['errors'][0], 403, r)
+            self.assertIn('only the organisation that has created the data (orgc) can modify global tags',
+                          r['errors'][1]['message'], r)
+            # Only the org restriction of the tag can refuse the creator org
+            r = self.user_misp_connector.tag(first, tag_other_org_restricted)
+            self.assertEqual(r['errors'][0], 403, r)
+            self.assertIn('Invalid Tag. This tag can only be set by a fixed organisation.', r['errors'][1]['errors'], r)
+            first = self.user_misp_connector.get_event(first, pythonify=True)
+            self.assertFalse(first.tags)
             r = self.user_misp_connector.tag(first, tag_org_restricted)
             self.assertTrue('successfully' in r['message'].lower() and f'({first.id})' in r['message'], r['message'])
             r = self.pub_misp_connector.tag(first.attributes[0], tag_user_restricted)
@@ -1662,6 +1689,7 @@ class TestComprehensive(unittest.TestCase):
         self.assertEqual(response['message'], 'Tag deleted.')
         response = self.admin_misp_connector.delete_tag(tag_org_restricted)
         response = self.admin_misp_connector.delete_tag(tag_user_restricted)
+        response = self.admin_misp_connector.delete_tag(tag_other_org_restricted)
 
     def test_add_event_with_attachment_object_controller(self) -> None:
         first = self.create_simple_event()
@@ -1866,6 +1894,7 @@ class TestComprehensive(unittest.TestCase):
         r = self.admin_misp_connector.get_warninglist(testwl, pythonify=True)
         self.assertEqual(r.name, list_name_test)
         self.assertTrue('WarninglistEntry' in r)
+        self.addCleanup(self.admin_misp_connector.disable_warninglist, testwl)
         r = self.admin_misp_connector.enable_warninglist(testwl)
         self.assertEqual(r['success'], '1 warninglist(s) enabled')
         # Check if a value is in a warning list
@@ -2235,6 +2264,11 @@ class TestComprehensive(unittest.TestCase):
     def test_db_schema(self) -> None:
         diag = self.admin_misp_connector.db_schema_diagnostic()
         self.assertEqual(diag['actual_db_version'], diag['expected_db_version'], diag)
+        # Servers without the migration framework do not report these
+        if 'migrations_pending' in diag:
+            self.assertEqual(diag['migrations_pending'], 0, diag)
+        if 'migrations_failed' in diag:
+            self.assertEqual(diag['migrations_failed'], 0, diag)
 
     def test_live_acl(self) -> None:
         missing_acls = self.admin_misp_connector.remote_acl()
@@ -2353,6 +2387,7 @@ class TestComprehensive(unittest.TestCase):
 
     def test_freetext(self) -> None:
         first = self.create_simple_event()
+        self.addCleanup(self.admin_misp_connector.toggle_warninglist, warninglist_name='%dns resolv%', force_enable=False)
         try:
             self.admin_misp_connector.toggle_warninglist(warninglist_name='%dns resolv%', force_enable=True)
             first = self.user_misp_connector.add_event(first)
@@ -2370,13 +2405,15 @@ class TestComprehensive(unittest.TestCase):
             event = self.user_misp_connector.get_event(first, pythonify=True)
             self.assertEqual(event.attributes[3].value, '9.9.9.9')
             self.assertFalse(event.attributes[3].to_ids)
-            r_wl = self.user_misp_connector.freetext(first, '8.8.8.8 foo@bar.de', adhereToWarninglists=True,
+            r_wl = self.user_misp_connector.freetext(first, '8.8.8.8 baz@bar.de', adhereToWarninglists=True,
                                                      distribution=2, returnMetaAttributes=False,
-                                                     kw_params={'disable_background_processing': 0})
-            self.assertEqual(r_wl[0].value, '8.8.8.8')
+                                                     kw_params={'disable_background_processing': 1})
+            # Inserted synchronously: the warninglist hit is dropped, the other value kept
+            self.assertEqual([a.value for a in r_wl], ['baz@bar.de'])
             event = self.user_misp_connector.get_event(first, pythonify=True)
-            for attribute in event.attributes:
-                self.assertFalse(attribute.value == '8.8.8.8')
+            values = [a.value for a in event.attributes]
+            self.assertIn('baz@bar.de', values)
+            self.assertNotIn('8.8.8.8', values)
             r = self.user_misp_connector.freetext(first, '1.1.1.1 foo@bar.de', adhereToWarninglists=True,
                                                   distribution=2, returnMetaAttributes=True)
             self.assertTrue(isinstance(r, list))
@@ -2466,7 +2503,7 @@ class TestComprehensive(unittest.TestCase):
         # Get list
         sharing_groups = self.admin_misp_connector.sharing_groups(pythonify=True)
         self.assertTrue(isinstance(sharing_groups, list))
-        self.assertEqual(sharing_groups[0].name, 'Testcases SG - new name')
+        self.assertEqual({sg.id: sg.name for sg in sharing_groups}[sharing_group.id], 'Testcases SG - new name')
 
         # Use the SG
 
@@ -2495,6 +2532,18 @@ class TestComprehensive(unittest.TestCase):
                                        category="Payload delivery", to_ids=True, distribution=4, sharing_group_id=sharing_group.id)
             first_object = self.admin_misp_connector.update_object(first_object, pythonify=True)
             self.assertEqual(first_object.attributes[-1].sharing_group_id, int(sharing_group.id))
+
+            # An org outside the sharing group sees none of it
+            outsider = self.delegate_user_misp_connector
+            r = outsider.get_event(first.id)
+            self.assertEqual(r['errors'][1]['message'], 'Invalid event', r)
+            r = outsider.get_attribute(first_attribute.id)
+            self.assertEqual(r['errors'][1]['message'], 'Invalid attribute', r)
+            for misp_object in (first_object, second_object):
+                r = outsider.get_object(misp_object.id)
+                self.assertEqual(r['errors'][1]['message'], 'Invalid object.', r)
+            for controller in ('events', 'attributes', 'objects'):
+                self.assertEqual(len(outsider.search(controller=controller, eventid=first.id)), 0, controller)
         finally:
             # Delete event
             self.admin_misp_connector.delete_event(first)
@@ -2527,6 +2576,12 @@ class TestComprehensive(unittest.TestCase):
             # Check we have the org field present and the first org is our org
             self.assertTrue(isinstance(getattr(sharing_group, "sgorgs"), list))
             self.assertEqual(sharing_group.sgorgs[0].org_id, self.test_org.id)
+
+            # A member sees the group, an org outside of it does not
+            self.assertIsInstance(self.user_misp_connector.get_sharing_group(sharing_group.id), MISPSharingGroup)
+            r = self.delegate_user_misp_connector.get_sharing_group(sharing_group.id)
+            self.assertEqual(r['errors'][0], 405, r)
+            self.assertIn('you do not have permission to access it', r['errors'][1]['message'], r)
         finally:
             self.admin_misp_connector.delete_sharing_group(sharing_group.id)
         self.assertFalse(self.admin_misp_connector.sharing_group_exists(sharing_group))
@@ -2572,6 +2627,20 @@ class TestComprehensive(unittest.TestCase):
             self.assertTrue(len(attributes) == 2 + 1)
             # We should not be missing any of the attributes
             self.assertFalse(attribute_ids.difference(searched_attribute_ids))
+
+            # An org outside the sharing group sees none of it
+            outsider = self.delegate_user_misp_connector
+            self.assertEqual(len(outsider.search(sharinggroup=sharing_group.id, controller='events')), 0)
+            self.assertEqual(len(outsider.search(eventid=event.id, controller='events')), 0)
+            self.assertEqual(len(outsider.search(sharinggroup=sharing_group.id, controller='attributes')), 0)
+            self.assertEqual(len(outsider.search(eventid=event.id, controller='attributes')), 0)
+            self.assertEqual(len(outsider.search(value='8.8.8.8', eventid=event.id, controller='attributes')), 0)
+            self.assertEqual(len(outsider.search_index(eventid=event.id)), 0)
+            r = outsider.get_event(event.id)
+            self.assertEqual(r['errors'][1]['message'], 'Invalid event', r)
+            for attribute in event.attributes:
+                r = outsider.get_attribute(attribute.id)
+                self.assertEqual(r['errors'][1]['message'], 'Invalid attribute', r)
         finally:
             self.user_misp_connector.delete_event(event.id)
             self.admin_misp_connector.delete_sharing_group(sharing_group.id)
@@ -2685,20 +2754,14 @@ class TestComprehensive(unittest.TestCase):
         self.assertEqual(r['name'], 'Server deleted')
 
     def test_roles_expanded(self) -> None:
-        '''Test all possible things regarding roles
-        1. Use existing roles (ID in test VM):
-            * Read only (6):  Can only connect via API and see events visible by its organisation
-            * User (3): Same as readonly + create event, tag (using existing tags), add sighting
-            * Publisher (4): Same as User + publish (also on zmq and kafka), and delegate
-            * Org Admin (2): Same as publisher + admin org, audit, create tags, templates, sharing groups
-            * Sync user (5): Same as publisher + sync, create tag, sharing group
-            * admin (1): Same as Org admin and sync user + site admin, edit regexes, edit object templates
-        2. Create roles:
-            * No Auth key access
-            * Auth key (=> Read only)
-            * + tagger
-            * + sightings creator (=> User)
-            * +
+        '''Test the built-in roles (ID in test VM) with a user switched from one role to the next
+        * Read only (6): Can only connect via API and see events visible by its organisation
+        * User (3): Same as readonly + create event, add sighting (cannot create tags)
+        * Publisher (4): Same as User + publish and delegate (cannot create tags)
+        * Org Admin (2): Same as publisher + create tags, list the users of its org (cannot add organisations)
+        * Sync user (5): create tags, cannot list users
+        * admin (1): list servers, add organisations
+        Not covered here: custom roles (see test_roles), publishing on zmq and kafka
         '''
         # Creates a test user for roles
         user = MISPUser()
@@ -2750,8 +2813,17 @@ class TestComprehensive(unittest.TestCase):
                 self.assertEqual(r['errors'][1]['message'], 'You do not have permission to use this functionality.', r)
                 r = test_roles_user_connector.delegate_event(e, self.test_org_delegate)
                 self.assertEqual(r['errors'][1]['message'], 'You do not have permission to use this functionality.', r)
+                # User can add sightings, but not create tags
+                r = test_roles_user_connector.add_sighting({'source': 'user role'}, e.attributes[1])
+                self.assertIsInstance(r, MISPSighting, r)
+                denied_tag = MISPTag()
+                denied_tag.name = 'tlp:white___roles denied'
+                r = test_roles_user_connector.add_tag(denied_tag)
+                self.assertEqual(r['errors'][1]['message'], 'You do not have permission to use this functionality.', r)
                 # ===== Publisher
                 # Make sure the delegation is enabled
+                delegation_state = self.admin_misp_connector.get_server_setting('MISP.delegation')['value']
+                self.addCleanup(self.admin_misp_connector.set_server_setting, 'MISP.delegation', delegation_state, force=True)
                 r = self.admin_misp_connector.set_server_setting('MISP.delegation', True, force=True)
                 self.assertEqual(r['message'], 'Field updated', r)
                 setting = self.admin_misp_connector.get_server_setting('MISP.delegation')
@@ -2790,14 +2862,39 @@ class TestComprehensive(unittest.TestCase):
             finally:
                 self.user_misp_connector.delete_event(e)
 
-            # Publisher
+            no_permission = 'You do not have permission to use this functionality.'
+            # Publisher: cannot create tags
             self.admin_misp_connector.update_user({'role_id': 4}, test_roles_user)
-            # Org Admin
+            r = test_roles_user_connector.add_tag(denied_tag)
+            self.assertEqual(r['errors'][1]['message'], no_permission, r)
+            # Org Admin: can create tags and list the users of its org, cannot add organisations
             self.admin_misp_connector.update_user({'role_id': 2}, test_roles_user)
-            # Sync User
+            org_admin_tag = MISPTag()
+            org_admin_tag.name = 'tlp:white___roles org admin'
+            org_admin_tag = test_roles_user_connector.add_tag(org_admin_tag)
+            self.assertIsInstance(org_admin_tag, MISPTag)
+            self.addCleanup(self.admin_misp_connector.delete_tag, org_admin_tag)
+            users = test_roles_user_connector.users()
+            self.assertIn(test_roles_user.id, [u.id for u in users])
+            r = test_roles_user_connector.add_organisation(MISPOrganisation())
+            self.assertEqual(r['errors'][1]['message'], no_permission, r)
+            # Sync User: can create tags, cannot list users
             self.admin_misp_connector.update_user({'role_id': 5}, test_roles_user)
-            # Admin
+            sync_tag = MISPTag()
+            sync_tag.name = 'tlp:white___roles sync'
+            sync_tag = test_roles_user_connector.add_tag(sync_tag)
+            self.assertIsInstance(sync_tag, MISPTag)
+            self.addCleanup(self.admin_misp_connector.delete_tag, sync_tag)
+            r = test_roles_user_connector.users()
+            self.assertEqual(r['errors'][1]['message'], no_permission, r)
+            # Admin: can list servers and add organisations
             self.admin_misp_connector.update_user({'role_id': 1}, test_roles_user)
+            self.assertIsInstance(test_roles_user_connector.servers(), list)
+            organisation = MISPOrganisation()
+            organisation.name = 'Test Roles Org'
+            organisation = test_roles_user_connector.add_organisation(organisation)
+            self.assertIsInstance(organisation, MISPOrganisation)
+            self.addCleanup(self.admin_misp_connector.delete_organisation, organisation)
         finally:
             self.admin_misp_connector.delete_user(test_roles_user)
             self.admin_misp_connector.delete_tag(test_tag)
@@ -2848,6 +2945,8 @@ class TestComprehensive(unittest.TestCase):
         second.distribution = 3
         try:
             # Set
+            self.addCleanup(self.admin_misp_connector.delete_user_setting, 'dashboard_access')
+            self.addCleanup(self.admin_misp_connector.delete_user_setting, 'publish_alert_filter')
             setting = self.admin_misp_connector.set_user_setting('dashboard_access', 1, pythonify=True)
             setting_value = {'Tag.name': 'test_publish_filter'}
             setting = self.admin_misp_connector.set_user_setting('publish_alert_filter', setting_value, pythonify=True)
@@ -2865,6 +2964,8 @@ class TestComprehensive(unittest.TestCase):
 
             # Test if publish_alert_filter works
             # # Enable autoalert on admin
+            self.addCleanup(self.admin_misp_connector.update_user, {'autoalert': bool(self.admin_misp_connector._current_user.autoalert)},
+                            self.admin_misp_connector._current_user.id)
             self.admin_misp_connector._current_user.autoalert = True
             self.admin_misp_connector._current_user.termsaccepted = True
             admin_usr = self.admin_misp_connector.update_user(self.admin_misp_connector._current_user, pythonify=True)
@@ -2884,12 +2985,13 @@ class TestComprehensive(unittest.TestCase):
             # FIXME https://github.com/MISP/MISP/issues/4872
             # mail_logs = self.admin_misp_connector.search_logs(model='User', action='email', limit=2, pythonify=True)
             mail_logs = self.admin_misp_connector.search_logs(model='User', action='email', created=datetime.now() - timedelta(seconds=30), pythonify=True)
-            if mail_logs:
-                # FIXME: On travis, the mails aren't working, so we stik that.
-                self.assertEqual(len(mail_logs), 3)
-                self.assertTrue(mail_logs[0].title.startswith(f'Email  to {self.admin_misp_connector._current_user.email}'), mail_logs[0].title)
-                self.assertTrue(mail_logs[1].title.startswith(f'Email  to {self.user_misp_connector._current_user.email}'), mail_logs[1].title)
-                self.assertTrue(mail_logs[2].title.startswith(f'Email  to {self.user_misp_connector._current_user.email}'), mail_logs[2].title)
+            if not mail_logs:
+                # The filter can only be observed through the logged alert mails
+                self.skipTest('No alert mail was logged (mail is not working here): publish_alert_filter filtering not checked')
+            self.assertEqual(len(mail_logs), 3)
+            self.assertTrue(mail_logs[0].title.startswith(f'Email  to {self.admin_misp_connector._current_user.email}'), mail_logs[0].title)
+            self.assertTrue(mail_logs[1].title.startswith(f'Email  to {self.user_misp_connector._current_user.email}'), mail_logs[1].title)
+            self.assertTrue(mail_logs[2].title.startswith(f'Email  to {self.user_misp_connector._current_user.email}'), mail_logs[2].title)
 
             # Delete
             # FIXME: https://github.com/MISP/MISP/issues/5297
@@ -2915,13 +3017,20 @@ class TestComprehensive(unittest.TestCase):
         #    if k == 'To':
         #        self.assertEqual(v, 'info@circl.lu')
 
+    @staticmethod
+    def stix_values(event: MISPEvent) -> list[str]:
+        values = [a.value for a in event.attributes]
+        for misp_object in event.objects:
+            values += [a.value for a in misp_object.attributes]
+        return values
+
     def test_upload_stix(self) -> None:
         # FIXME https://github.com/MISP/MISP/issues/4892
         try:
             r1 = self.user_misp_connector.upload_stix('tests/stix1.xml-utf8', version='1')
             event_stix_one = MISPEvent()
             event_stix_one.load(r1.json())
-            # self.assertEqual(event_stix_one.attributes[0], '8.8.8.8')
+            self.assertIn('8.8.8.8', self.stix_values(event_stix_one))
             self.admin_misp_connector.delete_event(event_stix_one)
             bl = self.admin_misp_connector.delete_event_blocklist(event_stix_one.uuid)
             self.assertTrue(bl['success'])
@@ -2929,8 +3038,7 @@ class TestComprehensive(unittest.TestCase):
             r2 = self.user_misp_connector.upload_stix('tests/stix2.json', version='2')
             event_stix_two = MISPEvent()
             event_stix_two.load(r2.json())
-            # FIXME: the response is buggy.
-            # self.assertEqual(event_stix_two.attributes[0], '8.8.8.8')
+            self.assertIn('8.8.8.8', self.stix_values(event_stix_two))
             self.admin_misp_connector.delete_event(event_stix_two)
             bl = self.admin_misp_connector.delete_event_blocklist(event_stix_two.uuid)
             self.assertTrue(bl['success'])
@@ -3460,7 +3568,8 @@ class TestComprehensive(unittest.TestCase):
 
             resp = self.user_misp_connector.get_note(new_note)
             # The note should not be visible to another org
-            self.assertTrue(len(resp), 0)
+            self.assertNotIsInstance(resp, MISPNote)
+            self.assertEqual(resp['errors'][0], 404, resp)
 
             event = self.user_misp_connector.get_event(event)
             # The Note attached to the event should not be visible for another org than the creator
@@ -3487,12 +3596,17 @@ class TestComprehensive(unittest.TestCase):
 
             new_note.note = "Updated Note"
             resp = self.user_misp_connector.update_note(new_note)
-            # The Note should not be updatable by another organisation
-            self.assertTrue(resp['errors'])
+            self.assertEqual(resp['errors'][0], 405, resp)
+            self.assertEqual(resp['errors'][1]['message'], 'You are not authorised to do that.', resp)
 
             resp = self.user_misp_connector.delete_note(new_note)
-            # The Note should not be deletable by another organisation
-            self.assertTrue(resp['errors'])
+            self.assertEqual(resp['errors'][0], 405, resp)
+            self.assertEqual(resp['errors'][1]['message'], 'You are not authorised to do that.', resp)
+
+            # The refused update and delete left the note untouched
+            owner_note = self.admin_misp_connector.get_note(new_note, pythonify=True)
+            self.assertIsInstance(owner_note, MISPNote)
+            self.assertEqual(owner_note.note, 'Test Note')
 
             organisation = MISPOrganisation()
             organisation.name = 'Fake Org'
