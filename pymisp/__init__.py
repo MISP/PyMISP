@@ -55,14 +55,7 @@ try:
     from .tools import update_objects  # noqa
     from .tools import load_warninglists  # noqa
 
-    try:
-        from .tools import reportlab_generator  # noqa
-    except ImportError:
-        # FIXME: The import should not raise an exception if reportlab isn't installed
-        pass
-    except NameError:
-        # FIXME: The import should not raise an exception if reportlab isn't installed
-        pass
+    from .tools import reportlab_generator  # noqa
     logger.debug('pymisp loaded properly')
 except ImportError as e:
     logger.warning(f'Unable to load pymisp properly: {e}')
