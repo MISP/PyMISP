@@ -73,6 +73,11 @@ class TestPDFExport(unittest.TestCase):
         self.mispevent.analysis = 1
         self.mispevent.set_date("2017-12-31")  # test the set date method
 
+    def write_pdf(self, pdf_value, file_name):
+        self.assertTrue(pdf_value)
+        self.assertTrue(pdf_value.startswith(b'%PDF'), pdf_value[:20])
+        reportlab_generator.register_value_to_file(pdf_value, file_name)
+
     def check_python_2(self):
         if sys.version_info.major < 3:
             # we want Python2 test to pass
@@ -83,7 +88,7 @@ class TestPDFExport(unittest.TestCase):
             self.assertTrue(True)
         else:
             self.init_event()
-            reportlab_generator.register_value_to_file(reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
+            self.write_pdf(reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
                                                        self.storage_folder + "basic_event.pdf")
 
     def test_event(self):
@@ -92,7 +97,7 @@ class TestPDFExport(unittest.TestCase):
         else:
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'to_delete1.json')
-            reportlab_generator.register_value_to_file(reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
+            self.write_pdf(reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
                                                        self.storage_folder + "normal_event.pdf")
 
     def test_HTML_json(self):
@@ -101,7 +106,7 @@ class TestPDFExport(unittest.TestCase):
         else:
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'HTML_event.json')
-            reportlab_generator.register_value_to_file(reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
+            self.write_pdf(reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
                                                        self.storage_folder + "HTML_event.pdf")
 
     def test_long_json(self):
@@ -110,7 +115,7 @@ class TestPDFExport(unittest.TestCase):
         else:
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'long_event.json')
-            reportlab_generator.register_value_to_file(reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
+            self.write_pdf(reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
                                                        self.storage_folder + "long_event.pdf")
             # Issue report : "We are not smart enough" : https://pairlist2.pair.net/pipermail/reportlab-users/2010-May/009529.html
             # Not nice but working solution exposed there: https://pairlist2.pair.net/pipermail/reportlab-users/2016-March/011525.html
@@ -121,7 +126,7 @@ class TestPDFExport(unittest.TestCase):
         else:
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'very_long_event.json')
-            reportlab_generator.register_value_to_file(reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
+            self.write_pdf(reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
                                                        self.storage_folder + "very_long_event.pdf")
 
     def test_full_config_json(self):
@@ -135,7 +140,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'very_long_event.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "config_complete_event.pdf")
 
@@ -149,7 +154,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'very_long_event.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "config_partial_0_event.pdf")
 
@@ -163,7 +168,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'very_long_event.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "config_partial_1_event.pdf")
 
@@ -178,7 +183,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'image_event.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "image_event.pdf")
 
@@ -193,7 +198,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'mainly_objects_1.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "mainly_objects_1.pdf")
 
@@ -208,7 +213,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'mainly_objects_2.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "mainly_objects_2.pdf")
 
@@ -223,7 +228,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'sighting_1.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "sighting_1.pdf")
 
@@ -238,7 +243,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'sighting_2.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "sighting_2.pdf")
 
@@ -254,7 +259,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'very_long_event.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "textual.pdf")
 
@@ -270,7 +275,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'galaxy_1.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "galaxy_1.pdf")
 
@@ -287,7 +292,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'galaxy_1.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "related_events.pdf")
 
@@ -304,7 +309,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'to_delete1.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "related_events_no_related.pdf")
 
@@ -322,7 +327,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'japanese_test.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "japanese_test.pdf")
 
@@ -340,7 +345,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'japanese_test_heavy.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "japanese_test_heavy.pdf")
 
@@ -361,7 +366,7 @@ class TestPDFExport(unittest.TestCase):
 
             self.init_event()
             self.mispevent.load_file(self.test_folder + 'japanese_test_heavy.json')
-            reportlab_generator.register_value_to_file(
+            self.write_pdf(
                 reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                 self.storage_folder + "custom_path.pdf")
 
@@ -387,7 +392,7 @@ class TestPDFExport(unittest.TestCase):
 
                 self.mispevent.load_file(file_path)
 
-                reportlab_generator.register_value_to_file(
+                self.write_pdf(
                     reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
                     self.storage_image_folder + curr_file + ".pdf")
             print("Elapsed time : " + str(time.time() - t))
@@ -415,7 +420,7 @@ class TestPDFExport(unittest.TestCase):
 
                 self.mispevent.load_file(file_path)
 
-                reportlab_generator.register_value_to_file(
+                self.write_pdf(
                     reportlab_generator.convert_event_in_pdf_buffer(self.mispevent),
                     self.storage_folder_OSINT + curr_file + ".pdf")
             print("Elapsed time : " + str(time.time() - t))
@@ -451,7 +456,7 @@ class TestPDFExport(unittest.TestCase):
 
                 self.mispevent.load_file(file_path)
 
-                reportlab_generator.register_value_to_file(
+                self.write_pdf(
                     reportlab_generator.convert_event_in_pdf_buffer(self.mispevent, config),
                     self.storage_folder_OSINT + curr_file + ".pdf")
             print("Elapsed time : " + str(time.time() - t))
