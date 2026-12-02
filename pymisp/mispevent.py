@@ -448,6 +448,7 @@ class MISPAttribute(AnalystDataBehaviorMixin):
             if name == 'first_seen' and hasattr(self, 'last_seen') and self.last_seen < _datetime:
                 logger.warning(f'first_seen ({value}) has to be before last_seen ({self.last_seen})')
             super().__setattr__(name, _datetime)
+            self.edited = True
         elif name == 'data':
             self._prepare_data(value)
         else:
@@ -896,6 +897,9 @@ class MISPObject(AnalystDataBehaviorMixin):
                 logger.warning(f'last_seen ({value}) has to be after first_seen ({self.first_seen})')
             if name == 'first_seen' and hasattr(self, 'last_seen') and self.last_seen < value:
                 logger.warning(f'first_seen ({value}) has to be before last_seen ({self.last_seen})')
+            super().__setattr__(name, value)
+            self.edited = True
+            return None
         super().__setattr__(name, value)
 
     def force_misp_objects_path_custom(self, misp_objects_path_custom: Path | str, object_name: str | None = None) -> None:
