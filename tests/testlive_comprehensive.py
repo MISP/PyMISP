@@ -45,7 +45,8 @@ logger = logging.getLogger('pymisp')
 
 urllib3.disable_warnings()
 
-fast_mode = False
+# Skips updating the instance (code and JSON structures); CI updates them itself
+fast_mode = os.environ.get('PYMISP_FAST_MODE') == '1'
 
 test_file_path = Path('tests/viper-test-files')
 
@@ -122,7 +123,7 @@ class TestComprehensive(unittest.TestCase):
             cls.admin_misp_connector.update_noticelists()
             cls.admin_misp_connector.update_warninglists()
             cls.admin_misp_connector.update_taxonomies()
-            cls.admin_misp_connector.load_default_feeds()
+        cls.admin_misp_connector.load_default_feeds()
 
     @classmethod
     def tearDownClass(cls) -> None:
