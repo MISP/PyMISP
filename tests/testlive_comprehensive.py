@@ -711,7 +711,7 @@ class TestComprehensive(unittest.TestCase):
             # only separates the *creation* times, which is not what is
             # compared below.
             first = self._wait_until_published(first)
-            time.sleep(10)
+            time.sleep(6)
             second = self.pub_misp_connector.add_event(second, pythonify=True)
             # Test invalid query
             events = self.pub_misp_connector.search(publish_timestamp='5x', pythonify=True)
@@ -932,7 +932,6 @@ class TestComprehensive(unittest.TestCase):
             self.assertEqual(publish_result["success"], True)
             second = self.admin_misp_connector.get_event(second, pythonify=True)
             # check if the publishing succeeded
-            time.sleep(1)
             self.assertEqual(second.published, True)
             self.admin_misp_connector.set_server_setting('MISP.background_jobs', bg_processing_state, force=True)
             events = self.user_misp_connector.search(timestamp=timeframe, published=False)
@@ -1174,8 +1173,7 @@ class TestComprehensive(unittest.TestCase):
             first = self.user_misp_connector.add_event(first)
             second = self.user_misp_connector.add_event(second)
 
-            current_ts = int(time.time())
-            time.sleep(5)
+            current_ts = int(second.timestamp.timestamp())
             r = self.user_misp_connector.add_sighting({'value': first.attributes[0].value})
             self.assertEqual(int(r.attribute_id), first.attributes[0].id)
 
@@ -1260,7 +1258,7 @@ class TestComprehensive(unittest.TestCase):
             first.attributes[0].to_ids = True
             first = self.user_misp_connector.update_event(first)
             self.admin_misp_connector.publish(first, alert=False)
-            time.sleep(5)
+            self._wait_until_published(first)
             csv = self.user_misp_connector.search(return_format='csv', publish_timestamp=first.timestamp.timestamp())
             self.assertEqual(len(csv), 1)
             self.assertEqual(csv[0]['value'], first.attributes[0].value)
@@ -1316,8 +1314,6 @@ class TestComprehensive(unittest.TestCase):
                 self.assertTrue(k in csv[0])
 
         finally:
-            # Mostly solved -> https://github.com/MISP/MISP/issues/4886
-            time.sleep(5)
             # Delete event
             self.admin_misp_connector.delete_event(first)
             self.admin_misp_connector.delete_event(second)
@@ -1329,7 +1325,7 @@ class TestComprehensive(unittest.TestCase):
         try:
             first = self.user_misp_connector.add_event(first)
             self.admin_misp_connector.publish(first)
-            time.sleep(5)
+            self._wait_until_published(first)
             text = self.user_misp_connector.search(return_format='text', eventid=first.id)
             self.assertEqual('8.8.8.8', text.strip())
         finally:
@@ -2084,7 +2080,7 @@ class TestComprehensive(unittest.TestCase):
             self.assertEqual(similar_error['errors'][1]['errors']['value'][0], 'A similar attribute already exists for this event.')
 
             # Test add attribute break_on_duplicate=False
-            time.sleep(5)
+            time.sleep(1)
             new_similar = MISPAttribute()
             new_similar.value = '1.2.3.4'
             new_similar.type = 'ip-dst'
@@ -2097,7 +2093,6 @@ class TestComprehensive(unittest.TestCase):
             attr0.value = '0.0.0.0'
             attr0.type = 'ip-dst'
             response = self.user_misp_connector.add_attribute(first, [attr0])
-            time.sleep(5)
             self.assertTrue(isinstance(response['attributes'], list), response['attributes'])
             self.assertEqual(response['attributes'][0].value, '0.0.0.0')
             attr1 = MISPAttribute()
@@ -2115,7 +2110,6 @@ class TestComprehensive(unittest.TestCase):
             attr4.add_tag('tlp:amber___test_unique_not_created')
             attr4.add_tag('testtag_admin_created')
             response = self.user_misp_connector.add_attribute(first, [attr1, attr2, attr3, attr4])
-            time.sleep(5)
             self.assertTrue(isinstance(response['attributes'], list), response['attributes'])
             self.assertEqual(response['attributes'][0].value, '1.2.3.5')
             self.assertEqual(response['attributes'][1].value, '1.2.3.6')
@@ -2419,8 +2413,6 @@ class TestComprehensive(unittest.TestCase):
             self.assertTrue(isinstance(r, list))
             self.assertTrue(isinstance(r[0]['types'], dict))
         finally:
-            # Mostly solved https://github.com/MISP/MISP/issues/4886
-            time.sleep(10)
             # Delete event
             self.admin_misp_connector.delete_event(first)
 
@@ -3152,7 +3144,8 @@ class TestComprehensive(unittest.TestCase):
             tag = self.admin_misp_connector.add_tag(tag, pythonify=True)
             self.assertEqual(tag.name, 'my_tag')
             first = self.user_misp_connector.add_event(first, pythonify=True)
-            time.sleep(10)
+            # Over 5 s: the add must fall outside the '5s' window searched below
+            time.sleep(6)
             # Add tag to attribute 1, add attribute 2, update
             first.attributes[1].add_tag(tag)
             first.add_attribute('domain', 'google.fr')
@@ -3201,7 +3194,7 @@ class TestComprehensive(unittest.TestCase):
             tag = self.admin_misp_connector.add_tag(tag, pythonify=True)
             self.assertEqual(tag.name, 'my_tag')
             first = self.user_misp_connector.add_event(first, pythonify=True)
-            time.sleep(10)
+            time.sleep(1)
             # Add tag to attribute 1, add attribute 2, update
             first.attributes[1].add_tag(tag)
             first.add_attribute('domain', 'google.fr')
