@@ -262,7 +262,8 @@ def msg_attach(content, filename):
         Return an message attachment object
     '''
     part = MIMEBase('application', "octet-stream")
-    part.set_payload(content)
+    part.set_payload(content.encode('utf-8') if isinstance(content, str) else content)
+    encoders.encode_base64(part)
     part.add_header('Content-Disposition', 'attachment; filename="%s"' % filename)
     return part
 
@@ -288,10 +289,7 @@ def print_report(report_body, attachments, smtp_from, smtp_to, smtp_server, misp
         msg.attach(MIMEText(report_body, 'text'))
 
         if args.mispevent:
-            part = MIMEBase('application', "octet-stream")
-            part.set_payload(attachments['misp_events'])
-            part.add_header('Content-Disposition', 'attachment; filename="misp_events.csv"')
-            msg.attach(part)
+            msg.attach(msg_attach(attachments['misp_events'], 'misp_events.csv'))
 
         msg.attach(msg_attach(attachments['attr_type'], 'attr_type.csv'))
         msg.attach(msg_attach(attachments['attr_category'], 'attr_category.csv'))
