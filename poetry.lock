@@ -2867,4 +2867,4 @@ virustotal = ["validators", "validators"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.16"
-content-hash = "10b21e08d185193476383ae97884d5400bfa652cec56822f7a930a1e7e925ef1"
+content-hash = "51eaaf7dfefe0aa5ba7fbe820660b6cfd5cd71469151373b6d782cd360e8bf34"
