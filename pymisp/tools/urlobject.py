@@ -44,7 +44,8 @@ class URLObject(AbstractMISPObjectGenerator):
             self.add_attribute('url', value=self.parsed_url.orig)
             if host := self.parsed_url.host:
                 self.add_attribute('host', value=str(host))
-                self.add_attribute('domain', value=str(host.domain()))
+                if domain := host.domain():
+                    self.add_attribute('domain', value=domain)
                 if self._generate_all:
                     try:
                         ip = ip_address(str(host))
@@ -57,7 +58,8 @@ class URLObject(AbstractMISPObjectGenerator):
                     self.add_attribute('query_string', value=self.parsed_url.query)
                     self.add_attribute('resource_path', value=self.parsed_url.path)
                     self.add_attribute('scheme', value=self.parsed_url.scheme)
-                    self.add_attribute('tld', value=host.suffix())
+                    if suffix := host.suffix():
+                        self.add_attribute('tld', value=str(suffix))
                     self.add_attribute('subdomain', value=host.subdomain())
         else:
             self.add_attribute('url', value=faup.url.decode())
