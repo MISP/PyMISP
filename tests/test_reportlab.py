@@ -11,16 +11,39 @@ import logging
 logging.disable(logging.CRITICAL)
 manual_testing = False
 
+import importlib.util
+from unittest import mock
+
 from pymisp import MISPEvent
+from pymisp.exceptions import MissingDependency
+from pymisp.tools import reportlab_generator
 
-try:
-    import reportlab  # noqa: F401
-    reportlab_missing = False
-except ImportError:
-    reportlab_missing = True
+reportlab_missing = not reportlab_generator.HAS_REPORTLAB
 
-if not reportlab_missing:
-    from pymisp.tools import reportlab_generator
+
+class TestReportlabOptionalImport(unittest.TestCase):
+
+    def test_import_without_reportlab(self) -> None:
+        blocked: dict[str, object] = {
+            name: None
+            for name in list(sys.modules)
+            if name == 'reportlab' or name.startswith('reportlab.')
+        }
+        blocked['reportlab'] = None
+        spec = importlib.util.spec_from_file_location(
+            'pymisp.tools._test_reportlab_missing',
+            reportlab_generator.__file__,
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, blocked):
+            spec.loader.exec_module(module)
+
+        self.assertFalse(module.HAS_REPORTLAB)
+        with self.assertRaises(MissingDependency):
+            module.convert_event_in_pdf_buffer(MISPEvent())
+        with self.assertRaises(MissingDependency):
+            module.Flowable_Tag()
 
 
 class TestPDFExport(unittest.TestCase):
