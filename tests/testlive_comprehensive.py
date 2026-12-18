@@ -1638,9 +1638,9 @@ class TestComprehensive(unittest.TestCase):
             self.assertFalse(first.attributes[0].tags)
             # Reference: https://github.com/MISP/PyMISP/issues/483
             r = self.delegate_user_misp_connector.tag(first, tag_org_restricted)
-            # Visible to the delegate org, but only the creator org can alter global tags
+            # Visible to the delegate org, but only those who may modify the event can alter its global tags
             self.assertEqual(r['errors'][0], 403, r)
-            self.assertIn('only the organisation that has created the data (orgc) can modify global tags',
+            self.assertIn('Cannot alter the global tags of this data: you need the right to modify it.',
                           r['errors'][1]['message'], r)
             # Only the org restriction of the tag can refuse the creator org
             r = self.user_misp_connector.tag(first, tag_other_org_restricted)
