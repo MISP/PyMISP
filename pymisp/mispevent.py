@@ -87,12 +87,18 @@ class AnalystDataBehaviorMixin(AbstractMISP):
         return the_opinion
 
     def add_relationship(self, related_object_type: AbstractMISP | str, related_object_uuid: str | None, relationship_type: str, **kwargs: Any) -> MISPRelationship:
+        # A flat event may carry a link authored on a Note or Opinion.
+        # Only infer the source when it was omitted by the caller.
+        if 'object_type' not in kwargs and kwargs.get('object_uuid', self.uuid) != self.uuid:
+            raise NewRelationshipError('An explicit source type is required for a different source UUID.')
+        source_type = kwargs.pop('object_type', self.analyst_data_object_type)
+        source_uuid = kwargs.pop('object_uuid', self.uuid if source_type == self.analyst_data_object_type else None)
         the_relationship = MISPRelationship()
         the_relationship.from_dict(
             related_object_type=related_object_type,
             related_object_uuid=related_object_uuid,
-            relationship_type=relationship_type, object_uuid=self.uuid,
-            object_type=self.analyst_data_object_type, contained=True,
+            relationship_type=relationship_type, object_uuid=source_uuid,
+            object_type=source_type, contained=True,
             parent=self, **kwargs
         )
         self.relationships.append(the_relationship)
@@ -110,8 +116,6 @@ class AnalystDataBehaviorMixin(AbstractMISP):
         for opinion in opinions:
             self.add_opinion(**opinion)
         for relationship in relationships:
-            relationship.pop('object_uuid', None)
-            relationship.pop('object_type', None)
             self.add_relationship(**relationship)
 
 

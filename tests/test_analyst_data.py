@@ -71,6 +71,36 @@ class TestAnalystData(unittest.TestCase):
         misp_object.add_attribute('filename', 'foo.exe')
         self._attach_analyst_data(misp_object.attributes[0])
 
+    def test_flat_relationship_source_round_trip(self) -> None:
+        source, target = str(uuid4()), str(uuid4())
+        link = dict(object_type='Note', object_uuid=source, related_object_type='Attribute',
+                    related_object_uuid=target, relationship_type='supported-by')
+        event = MISPEvent()
+        event.from_dict(info='Review', Note=[dict(uuid=source, note='Revised')], Relationship=[link])
+        self.assertEqual(link['object_uuid'], source)
+        restored = MISPEvent()
+        restored.load(event.to_json())
+        relationship, = restored.relationships
+        self.assertEqual((relationship.object_type, relationship.object_uuid), ('Note', source))
+        self.assertEqual((relationship.related_object_type, relationship.related_object_uuid), ('Attribute', target))
+        self.assertEqual(relationship.relationship_type, 'supported-by')
+
+    def test_relationship_sources(self) -> None:
+        event = MISPEvent()
+        event.info = 'Review'
+        target = str(uuid4())
+        implicit = event.add_relationship('Attribute', target, 'references')
+        self.assertEqual((implicit.object_type, implicit.object_uuid), ('Event', event.uuid))
+        address = value_sha256('example.org')
+        value = event.add_relationship('Attribute', target, 'references',
+                                       object_type='AttributeValue', object_sha256=address)
+        self.assertIsNone(value.object_uuid)
+        self.assertEqual(value.object_sha256, address)
+        with self.assertRaises(NewAnalystDataError):
+            event.add_relationship('Attribute', target, 'references', object_type='Note')
+        with self.assertRaises(NewRelationshipError):
+            event.add_relationship('Attribute', target, 'references', object_uuid=str(uuid4()))
+
     def test_value_sha256(self) -> None:
         self.assertEqual(value_sha256('tftp://213.21.117.191/.i'),
                          '3cbad7bc936718f07fa8665bc64ce46986142bea60f86fd0c05cd2a4a8ea2bc4')
