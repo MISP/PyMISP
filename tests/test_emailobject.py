@@ -127,6 +127,30 @@ class TestEmailObject(unittest.TestCase):
         self.assertEqual(self._get_values(bom_email_object, "received-header-ip"),
                          self._get_values(eml_email_object, "received-header-ip"))
 
+    def test_received_ipv6_in_brackets(self) -> None:
+        """IPv6 addresses in brackets are found, also in the short form and with the IPv6: tag."""
+        received = {
+            # Gmail
+            'from mail.example.com (mail.example.com. [2606:4700:4700::1111]) by mx.example.org with ESMTPS id x':
+                ['2606:4700:4700::1111'],
+            # Postfix, Sendmail
+            'from mail.example.com (unknown [IPv6:2606:4700:4700::1111]) by mx.example.org (Postfix) with ESMTP':
+                ['2606:4700:4700::1111'],
+            # Exim
+            'from [2606:4700:4700::1111] (helo=mail.example.com) by mx.example.org with esmtp':
+                ['2606:4700:4700::1111'],
+            # Full form
+            'from mail.example.com ([2606:4700:4700:0:0:0:0:1111]) by mx.example.org':
+                ['2606:4700:4700:0:0:0:0:1111'],
+            # Private address, time and IPv4 only
+            'from mail.example.com ([IPv6:fe80::1]) by mx.example.org; Tue, 1 Dec 2026 10:20:30 +0000': [],
+            'from mail.example.com ([1.1.1.1]) by mx.example.org; Tue, 1 Dec 2026 10:20:30 +0000': ['1.1.1.1'],
+        }
+        for header, expected in received.items():
+            with self.subTest(header=header):
+                email_object = EMailObject(pseudofile=f'Received: {header}\nSubject: test\n\nbody\n'.encode())
+                self.assertEqual(self._get_values(email_object, "received-header-ip"), expected)
+
     def test_handling_of_various_email_types(self) -> None:
         self._does_not_fail(Path("tests/email_testfiles/mail_2.eml"),
                             "ensuring all headers work")

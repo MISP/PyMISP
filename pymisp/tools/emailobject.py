@@ -416,7 +416,8 @@ class EMailObject(AbstractMISPObjectGenerator):
             r'(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9]))\b'  # IPv4 appearing after a domain.
         )
         ipv6_regex = re.compile(
-            r'\b(?:[a-fA-F0-9]{1,4}:[a-fA-F0-9]{1,4}(?::[a-fA-F0-9]{1,4}){0,6})\b'
+            r'\[(?:IPv6:)?(?P<ipv6_brackets>[a-fA-F0-9:]+)\]'  # IPv6 inside [], can be shortened with ::
+            r'|\b(?P<ipv6_full>[a-fA-F0-9]{1,4}:[a-fA-F0-9]{1,4}(?::[a-fA-F0-9]{1,4}){0,6})\b'
         )
 
         # Extract hostnames
@@ -448,7 +449,7 @@ class EMailObject(AbstractMISPObjectGenerator):
 
         # Extract and add IPv6 addresses
         for ipv6_match in self.extract_matches(ipv6_regex, received):
-            self.add_ip_attribute(ipv6_match, received, seen_attributes)
+            self.add_ip_attribute(ipv6_match[0] or ipv6_match[1], received, seen_attributes)
 
     def __generate_received(self) -> None:
         """
