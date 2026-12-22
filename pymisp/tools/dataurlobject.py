@@ -28,15 +28,16 @@ class DataURLObject(AbstractMISPObjectGenerator):
             raise MISPObjectException('No Data URL provided (empty string)')
 
     def _parse_dataurl(self) -> tuple[str, str, bool, str]:
-        base64 = bool(re.match(r'.*;base64,.*', self._dataurl))
-        if base64:
-            mime, data = self._dataurl.split(';base64,')
+        meta, data = self._dataurl.split(',', 1)
+        if meta.lower().endswith(';base64'):
+            base64 = True
+            meta = meta[:-7]
         else:
-            mime, data = self._dataurl.split(',', 1)
-        if mime and ';' in mime:
-            mime, param = mime.split(';', 1)
+            base64 = False
+        if meta and ';' in meta:
+            mime, param = meta.split(';', 1)
         else:
-            param = ''
+            mime, param = meta, ''
 
         return mime, param, base64, data
 
