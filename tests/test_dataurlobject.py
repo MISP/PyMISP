@@ -25,3 +25,22 @@ class TestDataURLObject(unittest.TestCase):
         self.assertTrue(obj.get_attributes_by_relation('base64')[0].value)
         self.assertEqual(obj.get_attributes_by_relation('media-type')[0].value, 'text/plain')
         self.assertEqual(obj.get_attributes_by_relation('mime-type-parameter')[0].value, 'charset=utf-8')
+
+    def test_base64_marker_in_plain_data(self) -> None:
+        obj = DataURLObject('data:text/plain,hello;base64,world')
+        self.assertEqual(obj.get_attributes_by_relation('data')[0].data.getvalue(), b'hello;base64,world')
+        self.assertFalse(obj.get_attributes_by_relation('base64')[0].value)
+        self.assertEqual(obj.get_attributes_by_relation('media-type')[0].value, 'text/plain')
+
+    def test_base64_marker_repeated_in_data(self) -> None:
+        obj = DataURLObject('data:text/plain;base64,foo;base64,bar')
+        self.assertEqual(obj.get_attributes_by_relation('data')[0].data.getvalue(), b'foo;base64,bar')
+        self.assertTrue(obj.get_attributes_by_relation('base64')[0].value)
+        self.assertEqual(obj.get_attributes_by_relation('media-type')[0].value, 'text/plain')
+
+    def test_base64_case_insensitive(self) -> None:
+        obj = DataURLObject('data:text/plain;charset=utf-8;BASE64,YWJj')
+        self.assertEqual(obj.get_attributes_by_relation('data')[0].data.getvalue(), b'YWJj')
+        self.assertTrue(obj.get_attributes_by_relation('base64')[0].value)
+        self.assertEqual(obj.get_attributes_by_relation('media-type')[0].value, 'text/plain')
+        self.assertEqual(obj.get_attributes_by_relation('mime-type-parameter')[0].value, 'charset=utf-8')
