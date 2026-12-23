@@ -1,0 +1,23 @@
+[
+  {
+    "code": "MISSING_ACTION",
+    "method": "POST",
+    "url": "servers/killAllWorkers",
+    "refs": ["3.0"],
+    "reason": "Removed in MISP 3.0 ServersController; retained for MISP 2.5 compatibility."
+  },
+  {
+    "code": "MISSING_ACTION",
+    "method": "GET",
+    "url": "servers/createSync",
+    "refs": ["3.0"],
+    "reason": "Removed in MISP 3.0 ServersController; retained for MISP 2.5 compatibility."
+  },
+  {
+    "code": "MISSING_ACTION",
+    "method": "POST",
+    "url": "servers/import",
+    "refs": ["3.0"],
+    "reason": "Removed in MISP 3.0 ServersController; retained for MISP 2.5 compatibility."
+  }
+]
