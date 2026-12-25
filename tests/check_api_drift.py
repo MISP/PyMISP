@@ -84,48 +84,62 @@ class DriftReport:
     openapi_diffs: list[Finding]
 
 
-def _extract_url_pattern(node: ast.AST) -> str | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.JoinedStr):
-        parts: list[str] = []
-        for value in node.values:
-            if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                parts.append(value.value)
-            else:
-                parts.append('{}')
-        return ''.join(parts)
-    if (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == 'format'
-    ):
+def _extract_joined_str(node: ast.JoinedStr) -> str:
+    parts: list[str] = []
+    for value in node.values:
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            parts.append(value.value)
+        else:
+            parts.append('{}')
+    return ''.join(parts)
+
+
+def _extract_call_url_pattern(node: ast.Call) -> str | None:
+    if isinstance(node.func, ast.Attribute) and node.func.attr == 'format':
         base = _extract_url_pattern(node.func.value)
         if base is not None:
             return re.sub(r'\{[^}]*\}', '{}', base)
     if (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
+        isinstance(node.func, ast.Name)
         and node.func.id == 'urljoin'
         and len(node.args) == 2
     ):
         return _extract_url_pattern(node.args[1])
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left = _extract_url_pattern(node.left)
-        right = _extract_url_pattern(node.right)
-        if left is not None and right is not None:
-            return left + right
-        if left is not None:
-            return left
+    return None
+
+
+def _extract_binop_url_pattern(node: ast.BinOp) -> str | None:
+    if not isinstance(node.op, ast.Add):
+        return None
+    left = _extract_url_pattern(node.left)
+    right = _extract_url_pattern(node.right)
+    if left is None:
+        return None
+    return left + right if right is not None else left
+
+
+def _extract_ifexp_url_pattern(node: ast.IfExp) -> str | None:
+    body = _extract_url_pattern(node.body)
+    orelse = _extract_url_pattern(node.orelse)
+    # Prefer the shorter/base path when one branch is an optional suffix.
+    if orelse == '' and body is not None:
+        return ''
+    if body == '' and orelse is not None:
+        return ''
+    return body if body is not None else orelse
+
+
+def _extract_url_pattern(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return _extract_joined_str(node)
+    if isinstance(node, ast.Call):
+        return _extract_call_url_pattern(node)
+    if isinstance(node, ast.BinOp):
+        return _extract_binop_url_pattern(node)
     if isinstance(node, ast.IfExp):
-        body = _extract_url_pattern(node.body)
-        orelse = _extract_url_pattern(node.orelse)
-        # Prefer the shorter/base path when one branch is an optional suffix.
-        if orelse == '' and body is not None:
-            return ''
-        if body == '' and orelse is not None:
-            return ''
-        return body if body is not None else orelse
+        return _extract_ifexp_url_pattern(node)
     return None
 
 
@@ -153,6 +167,89 @@ def _normalize_for_openapi(url: str) -> str:
     return re.sub(r'\{[^}]+\}', '{}', cleaned)
 
 
+def _collect_local_vars(func_node: ast.FunctionDef) -> dict[str, ast.AST]:
+    local_vars: dict[str, ast.AST] = {}
+    for sub in ast.walk(func_node):
+        if (
+            isinstance(sub, ast.Assign)
+            and len(sub.targets) == 1
+            and isinstance(sub.targets[0], ast.Name)
+        ):
+            local_vars[sub.targets[0].id] = sub.value
+    return local_vars
+
+
+def _is_prepare_request_call(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == '_prepare_request'
+        and len(node.args) >= 2
+    )
+
+
+def _resolve_method(method_node: ast.AST, local_vars: dict[str, ast.AST]) -> str:
+    if isinstance(method_node, ast.Name) and method_node.id in local_vars:
+        method_node = local_vars[method_node.id]
+    if isinstance(method_node, ast.Constant) and isinstance(method_node.value, str):
+        return method_node.value.upper()
+    return ast.unparse(method_node)
+
+
+def _resolve_url(url_node: ast.AST, local_vars: dict[str, ast.AST]) -> str | None:
+    resolved = _extract_url_pattern(url_node)
+    if resolved is None and isinstance(url_node, ast.Name) and url_node.id in local_vars:
+        return _extract_url_pattern(local_vars[url_node.id])
+    return resolved
+
+
+def _extract_method_calls(
+    func_node: ast.FunctionDef,
+) -> tuple[list[PyMISPCall], list[dict[str, str | int]]]:
+    calls: list[PyMISPCall] = []
+    dynamic: list[dict[str, str | int]] = []
+    local_vars = _collect_local_vars(func_node)
+
+    for sub in ast.walk(func_node):
+        if not isinstance(sub, ast.Call) or not _is_prepare_request_call(sub):
+            continue
+        method = _resolve_method(sub.args[0], local_vars)
+        url_node = sub.args[1]
+        resolved_url = _resolve_url(url_node, local_vars)
+
+        if method not in HTTP_METHODS or resolved_url is None:
+            dynamic.append({
+                'func': func_node.name,
+                'line': sub.lineno,
+                'method': method,
+                'url_expr': ast.unparse(url_node),
+            })
+            continue
+
+        clean_url = re.sub(r'\?.*$', '', resolved_url).strip('/')
+        clean_url = re.sub(r'\.json$', '', clean_url)
+        controller, action, is_admin = _split_route(clean_url)
+        if controller is None or action is None:
+            dynamic.append({
+                'func': func_node.name,
+                'line': sub.lineno,
+                'method': method,
+                'url_expr': ast.unparse(url_node),
+            })
+            continue
+
+        calls.append(PyMISPCall(
+            func=func_node.name,
+            line=sub.lineno,
+            method=method,
+            url=clean_url,
+            controller=controller,
+            action=action,
+            is_admin=is_admin,
+        ))
+    return calls, dynamic
+
+
 def extract_pymisp_calls(api_py: Path) -> tuple[list[PyMISPCall], list[dict[str, str | int]]]:
     tree = ast.parse(api_py.read_text(encoding='utf-8'), filename=str(api_py))
     calls: list[PyMISPCall] = []
@@ -164,64 +261,9 @@ def extract_pymisp_calls(api_py: Path) -> tuple[list[PyMISPCall], list[dict[str,
         for item in node.body:
             if not isinstance(item, ast.FunctionDef):
                 continue
-            local_vars: dict[str, ast.AST] = {}
-            for sub in ast.walk(item):
-                if (
-                    isinstance(sub, ast.Assign)
-                    and len(sub.targets) == 1
-                    and isinstance(sub.targets[0], ast.Name)
-                ):
-                    local_vars[sub.targets[0].id] = sub.value
-            for sub in ast.walk(item):
-                if not (
-                    isinstance(sub, ast.Call)
-                    and isinstance(sub.func, ast.Attribute)
-                    and sub.func.attr == '_prepare_request'
-                    and len(sub.args) >= 2
-                ):
-                    continue
-                method_node, url_node = sub.args[0], sub.args[1]
-                if isinstance(method_node, ast.Name) and method_node.id in local_vars:
-                    method_node = local_vars[method_node.id]
-                if isinstance(method_node, ast.Constant) and isinstance(method_node.value, str):
-                    method = method_node.value.upper()
-                else:
-                    method = ast.unparse(method_node)
-
-                resolved_url = _extract_url_pattern(url_node)
-                if resolved_url is None and isinstance(url_node, ast.Name) and url_node.id in local_vars:
-                    resolved_url = _extract_url_pattern(local_vars[url_node.id])
-
-                if method not in HTTP_METHODS or resolved_url is None:
-                    dynamic.append({
-                        'func': item.name,
-                        'line': sub.lineno,
-                        'method': method,
-                        'url_expr': ast.unparse(url_node),
-                    })
-                    continue
-
-                clean_url = re.sub(r'\?.*$', '', resolved_url).strip('/')
-                clean_url = re.sub(r'\.json$', '', clean_url)
-                controller, action, is_admin = _split_route(clean_url)
-                if controller is None or action is None:
-                    dynamic.append({
-                        'func': item.name,
-                        'line': sub.lineno,
-                        'method': method,
-                        'url_expr': ast.unparse(url_node),
-                    })
-                    continue
-
-                calls.append(PyMISPCall(
-                    func=item.name,
-                    line=sub.lineno,
-                    method=method,
-                    url=clean_url,
-                    controller=controller,
-                    action=action,
-                    is_admin=is_admin,
-                ))
+            func_calls, func_dynamic = _extract_method_calls(item)
+            calls.extend(func_calls)
+            dynamic.extend(func_dynamic)
 
     calls.sort(key=lambda c: c.line)
     dynamic.sort(key=lambda d: int(d['line']))
