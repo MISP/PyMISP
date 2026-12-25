@@ -1,0 +1,68 @@
+name: MISP API drift check
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      misp_ref:
+        description: 'Optional MISP/MISP branch or tag to check (defaults to 2.5 and 3.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check-api-drift:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        misp_ref: ['2.5', '3.0']
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Check target ref
+        id: ref
+        env:
+          INPUT_REF: ${{ inputs.misp_ref }}
+          MATRIX_REF: ${{ matrix.misp_ref }}
+        run: |
+          if [ -n "$INPUT_REF" ]; then
+            if [ "$MATRIX_REF" != "3.0" ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "target=$INPUT_REF" >> "$GITHUB_OUTPUT"
+          else
+            echo "target=$MATRIX_REF" >> "$GITHUB_OUTPUT"
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Sparse-checkout MISP/MISP
+        if: steps.ref.outputs.skip != 'true'
+        env:
+          MISP_REF: ${{ steps.ref.outputs.target }}
+        run: |
+          git clone --depth 1 --branch "$MISP_REF" --filter=blob:none --sparse \
+            https://github.com/MISP/MISP.git misp-core
+          git -C misp-core sparse-checkout set app/Controller app/webroot/doc
+
+      - name: Run API drift check
+        if: steps.ref.outputs.skip != 'true'
+        env:
+          MISP_REF: ${{ steps.ref.outputs.target }}
+        run: |
+          set -o pipefail
+          python3 tests/check_api_drift.py \
+            --misp-path misp-core \
+            --openapi misp-core/app/webroot/doc/openapi.yaml \
+            --misp-ref "$MISP_REF" \
+            --format markdown | tee -a "$GITHUB_STEP_SUMMARY"
