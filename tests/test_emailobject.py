@@ -104,6 +104,20 @@ class TestEmailObject(unittest.TestCase):
         self.assertEqual(self._get_values(email_object, "received-header-ip"),
                          self._get_values(eml_email_object, "received-header-ip"))
 
+    def test_msg_original_attached(self) -> None:
+        msg = Path("tests/email_testfiles/mail_3.msg")
+        email_object = EMailObject(msg)
+        attached_msg = email_object.get_attributes_by_relation("msg")[0]
+        attached_eml = email_object.get_attributes_by_relation("eml")[0]
+        self.assertEqual(attached_msg.data.getvalue(), msg.read_bytes())
+        self.assertEqual(attached_eml.data.getvalue(), email_object.email.as_bytes())
+
+    def test_do_not_attach_original_email(self) -> None:
+        for mail in ("mail_2.eml", "mail_3.msg"):
+            email_object = EMailObject(Path("tests/email_testfiles") / mail, attach_original_email=False)
+            self.assertFalse(email_object.has_attributes_by_relation(["eml"]))
+            self.assertFalse(email_object.has_attributes_by_relation(["msg"]))
+
     def test_bom_encoded(self) -> None:
         """Test utf-8-sig encoded email"""
         bom_email_object = EMailObject(pseudofile=self.msg_1_bom)

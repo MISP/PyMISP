@@ -62,7 +62,7 @@ class EMailObject(AbstractMISPObjectGenerator):
                 if len(message) != 0:
                     self.eml_from_msg = True
                     self.raw_emails['msg'] = self.__pseudofile
-                    self.raw_emails['msg'] = BytesIO(message.as_bytes())
+                    self.raw_emails['eml'] = BytesIO(message.as_bytes())
                     return message
         except ValueError as _e:  # Exception
             logger.debug("Email not in .msg format or is a corrupted .msg. Attempting to decode email from other formats.")
@@ -271,7 +271,7 @@ class EMailObject(AbstractMISPObjectGenerator):
     def generate_attributes(self) -> None:
 
         # Attach original & Converted
-        if self.attach_original_email is not None:
+        if self.attach_original_email:
             self.add_attribute("eml", value="Full email.eml",
                                data=self.raw_emails.get('eml'),
                                comment="Converted from MSG format" if self.eml_from_msg else None)
