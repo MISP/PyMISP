@@ -104,21 +104,25 @@ class TestEmailObject(unittest.TestCase):
         self.assertEqual(self._get_values(email_object, "received-header-ip"),
                          self._get_values(eml_email_object, "received-header-ip"))
 
-    def _get_attachments(self, content_type: str, *parts: bytes) -> list[tuple[str | None, bytes]]:
+    def _get_attachments(self, content_type: str, *parts: bytes, crlf: bool = False) -> list[tuple[str | None, bytes]]:
         mail = (b'From: user@corp.example\nMIME-Version: 1.0\nContent-Type: ' + content_type.encode()
                 + b'; boundary="outer"\n\n')
         for part in (b'Content-Type: text/plain\n\nSee attached.\n', *parts):
             mail += b'--outer\n' + part + b'\n'
-        email_object = EMailObject(pseudofile=BytesIO(mail + b'--outer--\n'))
+        mail += b'--outer--\n'
+        if crlf:
+            mail = mail.replace(b'\n', b'\r\n')
+        email_object = EMailObject(pseudofile=BytesIO(mail))
         return [(name, content.getvalue()) for name, content in email_object.attachments]
 
     def test_attached_email(self) -> None:
         phishing = b'Subject: Reset your password\nX-Long: ' + b'a ' * 60 + b'\nFrom: a@evil.example\n\nClick here\n'
-        attachments = self._get_attachments(
-            'multipart/mixed',
-            b'Content-Type: message/rfc822\nContent-Disposition: attachment; filename="phish.eml"\n\n' + phishing,
-            b'Content-Type: application/pdf\nContent-Disposition: attachment; filename="a.pdf"\n\n%PDF')
-        self.assertEqual(attachments, [('phish.eml', phishing), ('a.pdf', b'%PDF')])
+        parts = (b'Content-Type: message/rfc822\nContent-Disposition: attachment; filename="phish.eml"\n\n' + phishing,
+                 b'Content-Type: application/pdf\nContent-Disposition: attachment; filename="a.pdf"\n\n%PDF')
+        self.assertEqual(self._get_attachments('multipart/mixed', *parts),
+                         [('phish.eml', phishing), ('a.pdf', b'%PDF')])
+        self.assertEqual(self._get_attachments('multipart/mixed', *parts, crlf=True),
+                         [('phish.eml', phishing.replace(b'\n', b'\r\n')), ('a.pdf', b'%PDF')])
 
     def test_attached_delivery_status(self) -> None:
         status = b'Reporting-MTA: dns; mx.example\n\nFinal-Recipient: rfc822; a@b.example\nAction: failed\n\n'

@@ -253,12 +253,13 @@ class EMailObject(AbstractMISPObjectGenerator):
                 # It's fine if they don't have those values
                 pass
 
-    @staticmethod
-    def _attachment_content(attachment: EmailMessage) -> bytes:
+    def _attachment_content(self, attachment: EmailMessage) -> bytes:
         """Get the content of an attachment, including the ones that contain other messages."""
         if attachment.is_multipart():
-            # Keep the original header lines, folding them again would change the hash.
-            raw_policy = policy.default.clone(refold_source='none')
+            # Keep the original header lines and line endings, changing them would change the hash.
+            raw_eml = self.raw_emails['eml']
+            linesep = '\r\n' if raw_eml and b'\r\n' in raw_eml.getvalue() else '\n'
+            raw_policy = policy.default.clone(refold_source='none', linesep=linesep)
             if attachment.get_content_maintype() == 'message':
                 # An attached email (message/rfc822), or the report in a bounce (message/delivery-status)
                 return b''.join(part.as_bytes(policy=raw_policy) for part in attachment.iter_parts())
