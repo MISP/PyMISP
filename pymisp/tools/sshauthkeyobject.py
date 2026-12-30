@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from io import StringIO
 from pathlib import Path
@@ -11,6 +12,12 @@ from ..exceptions import InvalidMISPObject
 from .abstractgenerator import AbstractMISPObjectGenerator
 
 logger = logging.getLogger('pymisp')
+
+# [options] keytype base64-key [comment], see AUTHORIZED_KEYS FILE FORMAT in sshd(8).
+# The options don't contain spaces, except within double quotes.
+_KEY_TYPE = r'(?:sk-)?(?:ssh|ecdsa)-\S+'
+_AUTHORIZED_KEY = re.compile(
+    rf'(?!#)(?:(?!{_KEY_TYPE}\s)(?:\\"|[^\s"]|"(?:\\"|[^"])*+")++\s++)?{_KEY_TYPE}\s+(\S+)')
 
 
 class SSHAuthorizedKeysObject(AbstractMISPObjectGenerator):
@@ -30,6 +37,5 @@ class SSHAuthorizedKeysObject(AbstractMISPObjectGenerator):
 
     def generate_attributes(self) -> None:
         for line in self.__pseudofile:
-            if line.startswith('ssh') or line.startswith('ecdsa'):
-                key = line.split(' ')[1]
-                self.add_attribute('key', key)
+            if match := _AUTHORIZED_KEY.match(line.strip()):
+                self.add_attribute('key', match.group(1))
