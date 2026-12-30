@@ -104,6 +104,40 @@ class TestEmailObject(unittest.TestCase):
         self.assertEqual(self._get_values(email_object, "received-header-ip"),
                          self._get_values(eml_email_object, "received-header-ip"))
 
+    def _get_attachments(self, content_type: str, *parts: bytes) -> list[tuple[str | None, bytes]]:
+        mail = (b'From: user@corp.example\nMIME-Version: 1.0\nContent-Type: ' + content_type.encode()
+                + b'; boundary="outer"\n\n')
+        for part in (b'Content-Type: text/plain\n\nSee attached.\n', *parts):
+            mail += b'--outer\n' + part + b'\n'
+        email_object = EMailObject(pseudofile=BytesIO(mail + b'--outer--\n'))
+        return [(name, content.getvalue()) for name, content in email_object.attachments]
+
+    def test_attached_email(self) -> None:
+        phishing = b'Subject: Reset your password\nX-Long: ' + b'a ' * 60 + b'\nFrom: a@evil.example\n\nClick here\n'
+        attachments = self._get_attachments(
+            'multipart/mixed',
+            b'Content-Type: message/rfc822\nContent-Disposition: attachment; filename="phish.eml"\n\n' + phishing,
+            b'Content-Type: application/pdf\nContent-Disposition: attachment; filename="a.pdf"\n\n%PDF')
+        self.assertEqual(attachments, [('phish.eml', phishing), ('a.pdf', b'%PDF')])
+
+    def test_attached_delivery_status(self) -> None:
+        status = b'Reporting-MTA: dns; mx.example\n\nFinal-Recipient: rfc822; a@b.example\nAction: failed\n\n'
+        attachments = self._get_attachments(
+            'multipart/report; report-type=delivery-status',
+            b'Content-Type: message/delivery-status\n\n' + status.removesuffix(b'\n'))
+        self.assertEqual(attachments, [(None, status)])
+
+    def test_attached_multipart(self) -> None:
+        nested = (b'Content-Type: multipart/mixed; boundary="inner"\n\n--inner\n'
+                  b'Content-Type: application/pdf\n\n%PDF\n--inner--\n')
+        self.assertEqual(self._get_attachments('multipart/mixed', nested), [(None, nested)])
+
+    def test_attached_text_with_unknown_charset(self) -> None:
+        attachments = self._get_attachments(
+            'multipart/mixed',
+            b'Content-Type: text/plain; charset="x-unknown"\nContent-Disposition: attachment; filename="a.txt"\n\nabc')
+        self.assertEqual(attachments, [('a.txt', b'abc')])
+
     def test_bom_encoded(self) -> None:
         """Test utf-8-sig encoded email"""
         bom_email_object = EMailObject(pseudofile=self.msg_1_bom)

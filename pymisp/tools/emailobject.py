@@ -253,15 +253,30 @@ class EMailObject(AbstractMISPObjectGenerator):
                 # It's fine if they don't have those values
                 pass
 
+    @staticmethod
+    def _attachment_content(attachment: EmailMessage) -> bytes:
+        """Get the content of an attachment, including the ones that contain other messages."""
+        if attachment.is_multipart():
+            # Keep the original header lines, folding them again would change the hash.
+            raw_policy = policy.default.clone(refold_source='none')
+            if attachment.get_content_maintype() == 'message':
+                # An attached email (message/rfc822), or the report in a bounce (message/delivery-status)
+                return b''.join(part.as_bytes(policy=raw_policy) for part in attachment.iter_parts())
+            return attachment.as_bytes(policy=raw_policy)
+        try:
+            content = attachment.get_content()
+        except LookupError:  # unknown charset
+            content = attachment.get_payload(decode=True)
+        if isinstance(content, str):
+            content = content.encode()
+        return content
+
     @property
     def attachments(self) -> list[tuple[str | None, BytesIO]]:
         to_return = []
         try:
             for attachment in self.email.iter_attachments():
-                content = attachment.get_content()
-                if isinstance(content, str):
-                    content = content.encode()
-                to_return.append((attachment.get_filename(), BytesIO(content)))
+                to_return.append((attachment.get_filename(), BytesIO(self._attachment_content(attachment))))
         except AttributeError:
             # ignore bug in Python3.6, that cause exception for empty email body,
             # see https://stackoverflow.com/questions/56391306/attributeerror-str-object-has-no-attribute-copy-when-parsing-multipart-emai
