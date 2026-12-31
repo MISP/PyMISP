@@ -617,6 +617,54 @@ class TestMISPEvent(unittest.TestCase):
         self.assertEqual(me2.timestamp, datetime(2021, 1, 1, tzinfo=timezone.utc))
         self.assertEqual(me2.publish_timestamp, datetime(2021, 1, 2, tzinfo=timezone.utc))
 
+    def test_event_date_from_datetime(self) -> None:
+        # Scenario based on issue #1537
+        org = MISPOrganisation()
+        org.name = 'TestOrg'
+        org.uuid = '7f3c1a52-1c1e-4d0b-9a55-2f0f6f0c9d11'
+
+        me = MISPEvent()
+        me.info = 'Test date from datetime'
+        me.Orgc = org
+        me.set_date(datetime(2026, 1, 2, 15, 30))
+        me.add_attribute('ip-dst', '192.0.2.1')
+
+        self.assertIs(type(me.date), date)
+        self.assertEqual(me.date, date(2026, 1, 2))
+        self.assertLess(me.date, date(2026, 2, 1))
+        self.assertEqual(me.manifest[me.uuid]['date'], '2026-01-02')
+        self.assertEqual(me.to_feed()['Event']['date'], '2026-01-02')
+        self.assertEqual(me.to_dict()['date'], '2026-01-02')
+
+        # Direct attribute assignment with timezone-aware datetime
+        me.date = datetime(2026, 3, 4, 23, 59, tzinfo=timezone.utc)
+        self.assertIs(type(me.date), date)
+        self.assertEqual(me.date, date(2026, 3, 4))
+
+        # Loading via from_dict with a datetime value
+        me2 = MISPEvent()
+        me2.from_dict(info='test', date=datetime(2026, 5, 6, 8, 15))
+        self.assertIs(type(me2.date), date)
+        self.assertEqual(me2.date, date(2026, 5, 6))
+
+        # Plain date, ISO string, datetime string, and numeric timestamp still work
+        me2.date = date(2026, 7, 8)
+        self.assertIs(type(me2.date), date)
+        self.assertEqual(me2.date, date(2026, 7, 8))
+
+        me2.set_date('2026-07-09')
+        self.assertIs(type(me2.date), date)
+        self.assertEqual(me2.date, date(2026, 7, 9))
+
+        me2.set_date('2026-07-10T12:34:56')
+        self.assertIs(type(me2.date), date)
+        self.assertEqual(me2.date, date(2026, 7, 10))
+
+        ts = 1767312000
+        me2.set_date(ts)
+        self.assertIs(type(me2.date), date)
+        self.assertEqual(me2.date, date.fromtimestamp(ts))
+
     def test_feed(self) -> None:
         me = MISPEvent()
         me.info = 'Test feed'
