@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 
 from pymisp import (MISPAttribute, MISPEvent, MISPGalaxy, MISPObject, MISPOrganisation,
                     MISPSighting, MISPTag, MISPWarninglist, MISPWarninglistEntry)
-from pymisp.exceptions import InvalidMISPObject
+from pymisp.exceptions import InvalidMISPObject, PyMISPError
 from pymisp.tools import GitVulnFinderObject
 
 import json
@@ -634,6 +634,14 @@ class TestMISPEvent(unittest.TestCase):
         self.assertEqual(feed['Event']['_hashes'][0], hash_attr_val)
         self.assertEqual(feed['Event']['_manifest'][me.uuid]['info'], 'Test feed')
         self.assertEqual(len(feed['Event']['Object'][0]['Attribute']), 2)
+
+    def test_manifest_missing_field(self) -> None:
+        me = MISPEvent()
+        with self.assertRaisesRegex(PyMISPError, 'The field info is required'):
+            me.manifest
+        me.info = 'Test feed'
+        with self.assertRaisesRegex(PyMISPError, 'The field Orgc is required'):
+            me.manifest
 
     def test_object_templates(self) -> None:
         me = MISPEvent()

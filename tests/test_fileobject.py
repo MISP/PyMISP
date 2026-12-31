@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import unittest
 import json
-from pymisp.tools import FileObject
+from io import BytesIO
+from unittest.mock import patch
+from pymisp.tools import FileObject, make_binary_objects
+from pymisp.tools.create_misp_object import HAS_LIEF
 from pymisp.tools.fileobject import HAS_MAGIC
 import pathlib
 
@@ -20,3 +23,12 @@ class TestFileObject(unittest.TestCase):
         # libmagic on os x:  'text/x-script.python'
         self.assertEqual(mime['value'][:7], 'text/x-')
         self.assertEqual(mime['value'][-6:], 'python')
+
+    @unittest.skipUnless(HAS_LIEF, "requires the fileobjects extra (lief)")
+    def test_lief_error_is_logged(self) -> None:
+        import lief
+        error = lief.lief_errors.file_error
+        with (patch('lief.parse', return_value=error),
+              patch('pymisp.tools.create_misp_object.logger') as logger):
+            make_binary_objects(pseudofile=BytesIO(b'not a binary'), filename='test.bin')
+        logger.warning.assert_called_once_with(f'Got an error parsing the file: {error}')
