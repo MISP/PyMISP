@@ -1888,7 +1888,9 @@ class MISPEvent(AnalystDataBehaviorMixin):
 
     def __setattr__(self, name: str, value: Any) -> None:
         if name in ['date']:
-            if isinstance(value, date):
+            if isinstance(value, datetime):
+                value = value.date()
+            elif isinstance(value, date):
                 pass
             elif isinstance(value, str):
                 try:
@@ -1901,8 +1903,6 @@ class MISPEvent(AnalystDataBehaviorMixin):
                         raise NewEventError(f'Invalid format for the date: {e} - {type(value)} - {value}')
             elif isinstance(value, (int, float)):
                 value = date.fromtimestamp(value)
-            elif isinstance(value, datetime):
-                value = value.date()
             else:
                 raise NewEventError(f'Invalid format for the date: {type(value)} - {value}')
         super().__setattr__(name, value)
