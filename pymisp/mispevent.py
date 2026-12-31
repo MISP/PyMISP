@@ -1677,7 +1677,7 @@ class MISPEvent(AnalystDataBehaviorMixin):
         required = ['info', 'Orgc']
         for r in required:
             if not hasattr(self, r):
-                raise PyMISPError('The field {} is required to generate the event manifest.')
+                raise PyMISPError(f'The field {r} is required to generate the event manifest.')
 
         self._set_default()
 
@@ -2885,7 +2885,7 @@ class MISPAnalystData(AbstractMISP):
         if self.object_type is None:
             raise NewAnalystDataError('The element type for which this element is attached is required.')
         if self.object_type not in self.valid_object_type:
-            raise NewAnalystDataError('The element type is not a valid type. Actual: {self.object_type}.')
+            raise NewAnalystDataError(f'The element type is not a valid type. Actual: {self.object_type}.')
         # The target type decides the address: a value has no UUID, everything else has no SHA-256
         if self.object_type == 'AttributeValue':
             self.object_uuid = None

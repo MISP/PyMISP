@@ -54,7 +54,7 @@ def make_binary_objects(filepath: str | Path | None = None,
             lief_parsed = None
 
         if isinstance(lief_parsed, lief.lief_errors):
-            logger.warning('Got an error parsing the file: {lief_parsed}')
+            logger.warning(f'Got an error parsing the file: {lief_parsed}')
         elif isinstance(lief_parsed, lief.PE.Binary):
             return make_pe_objects(lief_parsed, misp_file, standalone, default_attributes_parameters)
         elif isinstance(lief_parsed, lief.ELF.Binary):

@@ -124,6 +124,10 @@ class TestAnalystData(unittest.TestCase):
             MISPNote(note='x', object_type='Event', object_uuid=str(uuid4()),
                      object_sha256=value_sha256('evil.com'))
 
+    def test_invalid_object_type_is_named(self) -> None:
+        with self.assertRaisesRegex(NewAnalystDataError, 'Actual: NotAType'):
+            MISPNote(note='x', object_type='NotAType', object_uuid=str(uuid4()))
+
     def test_analyst_data_as_misp_3_returns_it(self) -> None:
         address = value_sha256('evil.com')
         on_value = MISPOpinion()
